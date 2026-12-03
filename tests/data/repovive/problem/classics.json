@@ -1,0 +1,31 @@
+{
+  "url": "https://repovive.com/problems/classics/1",
+  "parser": "RepoviveProblemParser",
+  "result": {
+    "name": "CLS1. Hello, World!",
+    "group": "Repovive - Classics",
+    "url": "https://repovive.com/problems/classics/1",
+    "interactive": false,
+    "memoryLimit": 256,
+    "timeLimit": 1000,
+    "tests": [
+      {
+        "input": "1\n",
+        "output": "Hello, World!\n"
+      }
+    ],
+    "testType": "single",
+    "input": {
+      "type": "stdin"
+    },
+    "output": {
+      "type": "stdout"
+    },
+    "languages": {
+      "java": {
+        "mainClass": "Main",
+        "taskClass": "CLS1HelloWorld"
+      }
+    }
+  }
+}
