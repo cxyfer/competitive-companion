@@ -1,6 +1,8 @@
 /// <reference types="jest" />
+import { Contest } from '../src/models/Contest';
 import { Sendable } from '../src/models/Sendable';
 import { Task } from '../src/models/Task';
+import { NowCoderContestParser } from '../src/parsers/contest/NowCoderContestParser';
 import { NowCoderProblemParser } from '../src/parsers/problem/NowCoderProblemParser';
 import { request, requestInBackground, requiredPermissions } from '../src/utils/request';
 
@@ -354,6 +356,8 @@ beforeAll(() => {
 beforeEach(() => {
   mockedRequest.mockReset();
   mockedRequestInBackground.mockReset();
+  (globalThis as any).window = { nanoBar: { advance: jest.fn() } };
+  (globalThis as any).alert = jest.fn();
 });
 
 describe('NowCoderProblemParser', () => {
@@ -562,5 +566,174 @@ describe('NowCoderProblemParser', () => {
     expect(result.timeLimit).toBe(400);
     expect(result.memoryLimit).toBe(64);
     expect(result.tests).toEqual([{ input: '-1000000 9\n', output: '-999,991\n' }]);
+  });
+
+  test('throws a clear error when ACM problem is PDF-only', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191/A';
+    const pdfHtml =
+      '<!DOCTYPE html><html><head><script>window.pageInfo = { isPdfContent: true, problemId: 329187 };</script></head><body></body></html>';
+
+    await expect(parser.parse(contestUrl, pdfHtml)).rejects.toThrow('NowCoder PDF problems are not supported');
+  });
+});
+
+describe('NowCoderContestParser', () => {
+  const parser = new NowCoderContestParser();
+
+  const buildContestShellHtml = (
+    contestId: number = 144191,
+    name: string = '牛客周赛 Round 172',
+  ): string => `<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.pageInfo = { contestId: ${contestId}, name: "${name}" };
+    window.gioInfo = { competitionName_var: "${name}" };
+  </script>
+</head>
+<body>
+  <div class="nk-main clearfix js-container">加载中...</div>
+</body>
+</html>`;
+
+  test('matches contest URLs with fragments/queries and excludes problem or non-contest pages', () => {
+    const regexes = parser.getRegularExpressions();
+    const excluded = parser.getExcludedRegularExpressions();
+    const matches = (url: string): boolean => regexes.some(r => r.test(url)) && !excluded.some(r => r.test(url));
+
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191#question')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191#rank')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191?tab=question')).toBe(true);
+
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191/A')).toBe(false);
+    expect(matches('https://ac.nowcoder.com/acm/contest/vip-index')).toBe(false);
+    expect(matches('https://ac.nowcoder.com/acm/contest/profile/12345')).toBe(false);
+  });
+
+  test('parses contest problems from problem-list API and delegates to NowCoderProblemParser', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191#question';
+    const contestHtml = buildContestShellHtml();
+
+    mockedRequest.mockImplementation(async (url: string) => {
+      if (url === 'https://ac.nowcoder.com/acm/contest/problem-list?id=144191&page=1&pageSize=100') {
+        return JSON.stringify({
+          code: 0,
+          msg: 'OK',
+          data: {
+            data: [
+              { index: 'A', title: 'qc的等比数列', problemId: 329187 },
+              { index: 'B', title: 'qc的乘号', problemId: 329189 },
+            ],
+            basicInfo: { pageCount: 1 },
+          },
+        });
+      }
+
+      if (url === 'https://ac.nowcoder.com/acm/contest/144191/A') {
+        return buildAcmHtml(
+          'qc的等比数列',
+          [{ input: '1 2\n', output: '3\n' }],
+          '<script>window.gioInfo = { competitionName_var: "牛客周赛 Round 172" };</script>',
+        );
+      }
+
+      if (url === 'https://ac.nowcoder.com/acm/contest/144191/B') {
+        return buildAcmHtml('qc的乘号', [{ input: '2 3\n', output: '6\n' }]);
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = (await parser.parse(contestUrl, contestHtml)) as Contest;
+
+    expect(result.tasks).toHaveLength(2);
+    expect(result.tasks[0].name).toBe('qc的等比数列');
+    expect(result.tasks[0].url).toBe('https://ac.nowcoder.com/acm/contest/144191/A');
+    expect(result.tasks[0].group).toBe('NowCoder - 牛客周赛 Round 172');
+    expect(result.tasks[0].tests).toEqual([{ input: '1 2\n', output: '3\n' }]);
+
+    expect(result.tasks[1].name).toBe('qc的乘号');
+    expect(result.tasks[1].url).toBe('https://ac.nowcoder.com/acm/contest/144191/B');
+    expect(result.tasks[1].group).toBe('NowCoder - 牛客周赛 Round 172');
+    expect(result.tasks[1].tests).toEqual([{ input: '2 3\n', output: '6\n' }]);
+  });
+
+  test('fetches all pages when problem-list spans multiple pages', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191';
+    const contestHtml = buildContestShellHtml();
+
+    mockedRequest.mockImplementation(async (url: string) => {
+      if (url === 'https://ac.nowcoder.com/acm/contest/problem-list?id=144191&page=1&pageSize=100') {
+        return JSON.stringify({
+          code: 0,
+          data: {
+            data: [{ index: 'A' }],
+            basicInfo: { pageCount: 2 },
+          },
+        });
+      }
+
+      if (url === 'https://ac.nowcoder.com/acm/contest/problem-list?id=144191&page=2&pageSize=100') {
+        return JSON.stringify({
+          code: 0,
+          data: {
+            data: [{ index: 'B' }],
+            basicInfo: { pageCount: 2 },
+          },
+        });
+      }
+
+      return buildAcmHtml(`Problem ${url.split('/').pop()}`, [{ input: '1\n', output: '1\n' }]);
+    });
+
+    const result = (await parser.parse(contestUrl, contestHtml)) as Contest;
+    expect(result.tasks.map(t => t.url)).toEqual([
+      'https://ac.nowcoder.com/acm/contest/144191/A',
+      'https://ac.nowcoder.com/acm/contest/144191/B',
+    ]);
+  });
+
+  test('throws a clear error when problem-list API returns non-zero code or empty list', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191';
+    const contestHtml = buildContestShellHtml();
+
+    mockedRequest.mockResolvedValueOnce(JSON.stringify({ code: 1, msg: '未报名' }));
+    await expect(parser.parse(contestUrl, contestHtml)).rejects.toThrow(
+      'Failed to fetch NowCoder contest problems (code 1): 未报名',
+    );
+
+    mockedRequest.mockResolvedValueOnce(JSON.stringify({ code: 0, data: { data: [], basicInfo: { pageCount: 1 } } }));
+    await expect(parser.parse(contestUrl, contestHtml)).rejects.toThrow('No problems found in NowCoder contest 144191');
+  });
+
+  test('keeps valid problems and alerts when a task is PDF-only', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191';
+    const contestHtml = buildContestShellHtml();
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      mockedRequest.mockImplementation(async (url: string) => {
+        if (url.includes('problem-list')) {
+          return JSON.stringify({
+            code: 0,
+            data: { data: [{ index: 'A' }, { index: 'B' }], basicInfo: { pageCount: 1 } },
+          });
+        }
+
+        if (url.endsWith('/A')) {
+          return buildAcmHtml('Problem A', [{ input: '1\n', output: '2\n' }]);
+        }
+
+        return '<!DOCTYPE html><html><head><script>window.pageInfo = { isPdfContent: true };</script></head><body></body></html>';
+      });
+
+      const result = (await parser.parse(contestUrl, contestHtml)) as Contest;
+      expect(result.tasks).toHaveLength(1);
+      expect(result.tasks[0].name).toBe('Problem A');
+      expect((globalThis as any).alert).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

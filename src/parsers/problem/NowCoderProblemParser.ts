@@ -30,7 +30,7 @@ export class NowCoderProblemParser extends Parser {
   }
 
   private async parsePractice(elem: Element, task: TaskBuilder): Promise<void> {
-    const problemId = this.extractScriptObjectProperty(elem, 'pageInfo', 'problemId');
+    const problemId = extractNowCoderScriptProperty(elem, 'pageInfo', 'problemId');
     if (problemId === null) {
       throw new Error('Could not find problemId on NowCoder practice page');
     }
@@ -41,27 +41,43 @@ export class NowCoderProblemParser extends Parser {
 
   private async parseACMPage(url: string, elem: Element, task: TaskBuilder): Promise<void> {
     if (url.includes('/acm/contest/')) {
-      const competitionName = this.extractScriptObjectProperty(elem, 'gioInfo', 'competitionName_var');
+      const competitionName = extractNowCoderScriptProperty(elem, 'gioInfo', 'competitionName_var');
       if (competitionName !== null) {
         task.setCategory(competitionName);
       }
     }
 
-    if (
-      elem.querySelector('.terminal-topic-title') !== null &&
-      elem.querySelector('.question-intr > .subject-item-wrap > span:nth-of-type(2)') !== null
-    ) {
+    if (extractNowCoderScriptProperty(elem, 'pageInfo', 'isPdfContent') === 'true') {
+      throw new Error('NowCoder PDF problems are not supported');
+    }
+
+    if (this.hasAcmProblemDom(elem)) {
       this.parseACM(elem, task);
       return;
     }
 
-    const problemId = this.extractScriptObjectProperty(elem, 'pageInfo', 'problemId');
+    const problemId = extractNowCoderScriptProperty(elem, 'pageInfo', 'problemId');
     if (problemId === null) {
       throw new Error('Could not parse NowCoder ACM page and no problemId found');
     }
 
     const acmHtml = await request(`https://ac.nowcoder.com/acm/problem/${problemId}`);
-    this.parseACM(htmlToElement(acmHtml), task);
+    const acmElem = htmlToElement(acmHtml);
+    if (extractNowCoderScriptProperty(acmElem, 'pageInfo', 'isPdfContent') === 'true') {
+      throw new Error('NowCoder PDF problems are not supported');
+    }
+    if (!this.hasAcmProblemDom(acmElem)) {
+      throw new Error(`Could not parse NowCoder ACM problem ${problemId}`);
+    }
+
+    this.parseACM(acmElem, task);
+  }
+
+  private hasAcmProblemDom(elem: Element): boolean {
+    return (
+      elem.querySelector('.terminal-topic-title') !== null &&
+      elem.querySelector('.question-intr > .subject-item-wrap > span:nth-of-type(2)') !== null
+    );
   }
 
   private parseACM(elem: Element, task: TaskBuilder): void {
@@ -99,30 +115,30 @@ export class NowCoderProblemParser extends Parser {
       task.addTest(blocks[i].innerHTML, blocks[i + 1].innerHTML);
     }
   }
+}
 
-  private extractScriptObjectProperty(elem: Element, globalVarName: string, propName: string): string | null {
-    const pattern = new RegExp(`window\\.${globalVarName}\\s*=\\s*\\{`);
+export function extractNowCoderScriptProperty(elem: Element, globalVarName: string, propName: string): string | null {
+  const pattern = new RegExp(`window\\.${globalVarName}\\s*=\\s*\\{`);
 
-    for (const script of elem.querySelectorAll('script')) {
-      const content = script.textContent ?? '';
-      const match = pattern.exec(content);
-      if (match === null) {
-        continue;
-      }
-
-      const objectBlock = extractObjectLiteral(content, match.index + match[0].length - 1);
-      if (objectBlock === null) {
-        continue;
-      }
-
-      const value = readTopLevelProperty(objectBlock, propName);
-      if (value !== null) {
-        return value;
-      }
+  for (const script of elem.querySelectorAll('script')) {
+    const content = script.textContent ?? '';
+    const match = pattern.exec(content);
+    if (match === null) {
+      continue;
     }
 
-    return null;
+    const objectBlock = extractObjectLiteral(content, match.index + match[0].length - 1);
+    if (objectBlock === null) {
+      continue;
+    }
+
+    const value = readTopLevelProperty(objectBlock, propName);
+    if (value !== null) {
+      return value;
+    }
   }
+
+  return null;
 }
 
 function extractObjectLiteral(source: string, openBraceIndex: number): string | null {
@@ -294,7 +310,7 @@ function readTopLevelProperty(objectLiteral: string, targetProp: string): string
       const start = i;
       i = skipValue(objectLiteral, i, end);
       const token = objectLiteral.slice(start, i).trim();
-      if (/^\d+$/.test(token)) {
+      if (/^(?:\d+|true|false)$/.test(token)) {
         rawValue = token;
       }
     }
