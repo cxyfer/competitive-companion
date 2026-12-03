@@ -118,7 +118,7 @@ A browser extension which parses competitive programming problems from various o
 | NerdArena                  | ✔              |                |
 | Newton School              | ✔              |                |
 | NOJ                        | ✔              | ✔              |
-| NowCoder                   | ✔              |                |
+| NowCoder                   | ✔              | ✔              |
 | NYTD Online Judge          | ✔              | ✔              |
 | oiClass                    | ✔              | ✔              |
 | Olinfo                     | ✔              |                |
