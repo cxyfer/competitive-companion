@@ -1,0 +1,566 @@
+/// <reference types="jest" />
+import { Sendable } from '../src/models/Sendable';
+import { Task } from '../src/models/Task';
+import { NowCoderProblemParser } from '../src/parsers/problem/NowCoderProblemParser';
+import { request, requestInBackground, requiredPermissions } from '../src/utils/request';
+
+jest.mock('../src/utils/request', () => {
+  const actual = jest.requireActual('../src/utils/request');
+  return {
+    ...actual,
+    request: jest.fn(),
+    requestInBackground: jest.fn(),
+  };
+});
+
+interface TestNode {
+  kind: 'element' | 'text';
+  tagName?: string;
+  classes?: Set<string>;
+  rawAttrs?: string;
+  text?: string;
+  parent?: TestElement;
+  children: TestNode[];
+}
+
+const VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'source',
+  'wbr',
+]);
+
+class TestElement {
+  private readonly node: TestNode;
+
+  public constructor(node: TestNode) {
+    this.node = node;
+  }
+
+  public get tagName(): string {
+    return (this.node.tagName ?? '').toUpperCase();
+  }
+
+  public get textContent(): string {
+    return collectText(this.node);
+  }
+
+  public get innerHTML(): string {
+    return this.node.children.map(serializeNode).join('');
+  }
+
+  public get parentElement(): TestElement | null {
+    return this.node.parent ?? null;
+  }
+
+  public get nextElementSibling(): TestElement | null {
+    const parent = this.node.parent;
+    if (!parent) {
+      return null;
+    }
+
+    const siblings = parent.node.children.filter(c => c.kind === 'element');
+    const idx = siblings.indexOf(this.node);
+    if (idx === -1 || idx + 1 >= siblings.length) {
+      return null;
+    }
+
+    return new TestElement(siblings[idx + 1]);
+  }
+
+  public getNode(): TestNode {
+    return this.node;
+  }
+
+  public querySelector(selector: string): TestElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  public querySelectorAll(selector: string): TestElement[] {
+    const groups = selector
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const seen = new Set<TestNode>();
+    const results: TestElement[] = [];
+
+    for (const group of groups) {
+      for (const el of querySingleSelector(this.node, group)) {
+        if (!seen.has(el.getNode())) {
+          seen.add(el.getNode());
+          results.push(el);
+        }
+      }
+    }
+
+    return results;
+  }
+}
+
+function collectText(node: TestNode): string {
+  if (node.kind === 'text') {
+    return node.text ?? '';
+  }
+  return node.children.map(collectText).join('');
+}
+
+function serializeNode(node: TestNode): string {
+  if (node.kind === 'text') {
+    return node.text ?? '';
+  }
+  const tag = node.tagName ?? 'div';
+  const attrs = node.rawAttrs ? ` ${node.rawAttrs}` : '';
+  if (VOID_TAGS.has(tag)) {
+    return `<${tag}${attrs}>`;
+  }
+  return `<${tag}${attrs}>${node.children.map(serializeNode).join('')}</${tag}>`;
+}
+
+function parseHtml(html: string): TestElement {
+  const root: TestNode = { kind: 'element', tagName: 'html', classes: new Set(), children: [] };
+  const stack: TestNode[] = [root];
+  let i = 0;
+
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      pushText(stack[stack.length - 1], html.slice(i));
+      break;
+    }
+
+    if (lt > i) {
+      pushText(stack[stack.length - 1], html.slice(i, lt));
+    }
+
+    if (html.startsWith('<!--', lt)) {
+      const endComment = html.indexOf('-->', lt + 4);
+      i = endComment === -1 ? html.length : endComment + 3;
+      continue;
+    }
+
+    if (html.startsWith('<!', lt)) {
+      const endDecl = html.indexOf('>', lt + 2);
+      i = endDecl === -1 ? html.length : endDecl + 1;
+      continue;
+    }
+
+    const gt = html.indexOf('>', lt + 1);
+    if (gt === -1) {
+      break;
+    }
+
+    const rawTag = html.slice(lt + 1, gt).trim();
+    i = gt + 1;
+
+    if (rawTag.startsWith('/')) {
+      const closeName = rawTag.slice(1).trim().toLowerCase();
+      while (stack.length > 1) {
+        const popped = stack.pop();
+        if (popped?.tagName === closeName) {
+          break;
+        }
+      }
+      continue;
+    }
+
+    const selfClosing = rawTag.endsWith('/');
+    const cleanTag = selfClosing ? rawTag.slice(0, -1).trim() : rawTag;
+    const spaceIdx = cleanTag.search(/\s/);
+    const tagName = (spaceIdx === -1 ? cleanTag : cleanTag.slice(0, spaceIdx)).toLowerCase();
+    const rawAttrs = spaceIdx === -1 ? '' : cleanTag.slice(spaceIdx + 1).trim();
+
+    if (tagName === 'html') {
+      continue;
+    }
+
+    const classes = extractClasses(rawAttrs);
+    const parentNode = stack[stack.length - 1];
+    const elementNode: TestNode = {
+      kind: 'element',
+      tagName,
+      classes,
+      rawAttrs,
+      parent: new TestElement(parentNode),
+      children: [],
+    };
+    parentNode.children.push(elementNode);
+
+    if (tagName === 'script' || tagName === 'style') {
+      const closePattern = new RegExp(`</${tagName}\\s*>`, 'i');
+      const closeMatch = closePattern.exec(html.slice(i));
+      if (closeMatch !== null) {
+        pushText(elementNode, html.slice(i, i + closeMatch.index));
+        i += closeMatch.index + closeMatch[0].length;
+      }
+      continue;
+    }
+
+    if (!selfClosing && !VOID_TAGS.has(tagName)) {
+      stack.push(elementNode);
+    }
+  }
+
+  return new TestElement(root);
+}
+
+function pushText(parent: TestNode, text: string): void {
+  if (text.length > 0) {
+    parent.children.push({ kind: 'text', text, children: [] });
+  }
+}
+
+function extractClasses(rawAttrs: string): Set<string> {
+  const match = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(rawAttrs);
+  const classStr = match?.[1] ?? match?.[2] ?? '';
+  return new Set(classStr.split(/\s+/).filter(Boolean));
+}
+
+function matchesSimpleSelector(node: TestNode, selector: string): boolean {
+  if (node.kind !== 'element') {
+    return false;
+  }
+
+  const nthMatch = /:nth-of-type\((\d+)\)$/.exec(selector);
+  const baseSelector = nthMatch !== null ? selector.slice(0, nthMatch.index) : selector;
+
+  if (nthMatch !== null) {
+    const targetIndex = parseInt(nthMatch[1], 10);
+    const siblings = (node.parent?.getNode().children ?? []).filter(
+      c => c.kind === 'element' && c.tagName === node.tagName,
+    );
+    if (siblings[targetIndex - 1] !== node) {
+      return false;
+    }
+  }
+
+  const parts = baseSelector.split('.').filter((_, idx) => idx === 0 || baseSelector.includes('.'));
+  const tagPart = baseSelector.startsWith('.') ? '' : parts[0];
+  const classParts = baseSelector.startsWith('.') ? baseSelector.slice(1).split('.') : parts.slice(1);
+
+  if (tagPart && node.tagName !== tagPart.toLowerCase()) {
+    return false;
+  }
+
+  for (const cls of classParts) {
+    if (cls && !node.classes?.has(cls)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function collectDescendants(node: TestNode, out: TestNode[]): void {
+  for (const child of node.children) {
+    if (child.kind === 'element') {
+      out.push(child);
+      collectDescendants(child, out);
+    }
+  }
+}
+
+function querySingleSelector(rootNode: TestNode, selector: string): TestElement[] {
+  const tokens = selector
+    .replace(/\s*>\s*/g, ' > ')
+    .trim()
+    .split(/\s+/);
+  const candidates: TestNode[] = [];
+  collectDescendants(rootNode, candidates);
+
+  let current = candidates.filter(n => matchesSimpleSelector(n, tokens[0]));
+
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === '>') {
+      const nextPart = tokens[++i];
+      const nextNodes: TestNode[] = [];
+      for (const node of current) {
+        for (const child of node.children) {
+          if (child.kind === 'element' && matchesSimpleSelector(child, nextPart)) {
+            nextNodes.push(child);
+          }
+        }
+      }
+      current = nextNodes;
+    } else {
+      const nextNodes: TestNode[] = [];
+      for (const node of current) {
+        const desc: TestNode[] = [];
+        collectDescendants(node, desc);
+        for (const d of desc) {
+          if (matchesSimpleSelector(d, token)) {
+            nextNodes.push(d);
+          }
+        }
+      }
+      current = nextNodes;
+    }
+  }
+
+  return current.map(n => new TestElement(n));
+}
+
+class TestDOMParser {
+  public parseFromString(html: string): { documentElement: TestElement } {
+    return { documentElement: parseHtml(html) };
+  }
+}
+
+function buildAcmHtml(title: string, samples: { input: string; output: string }[], extraScripts: string = ''): string {
+  const sampleHtml = samples
+    .map(
+      sample => `
+        <div class="question-oi-bd">
+          <pre>${sample.input}</pre>
+          <pre>${sample.output}</pre>
+        </div>`,
+    )
+    .join('\n');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  ${extraScripts}
+</head>
+<body>
+  <div class="terminal-topic-title">${title}</div>
+  <div class="question-intr">
+    <div class="subject-item-wrap">
+      <span>时间限制：C/C++ 1秒，其他语言2秒</span>
+      <span>空间限制：C/C++ 256M，其他语言512M</span>
+    </div>
+  </div>
+  ${sampleHtml}
+</body>
+</html>`;
+}
+
+const mockedRequest = request as jest.MockedFunction<typeof request>;
+const mockedRequestInBackground = requestInBackground as jest.MockedFunction<typeof requestInBackground>;
+
+beforeAll(() => {
+  (globalThis as any).DOMParser = TestDOMParser;
+});
+
+beforeEach(() => {
+  mockedRequest.mockReset();
+  mockedRequestInBackground.mockReset();
+});
+
+describe('NowCoderProblemParser', () => {
+  const parser = new NowCoderProblemParser();
+
+  test('matches daily practice, contest, ACM, and PAT URLs', () => {
+    const regexes = parser.getRegularExpressions();
+    const excluded = parser.getExcludedRegularExpressions();
+    const matches = (url: string): boolean => regexes.some(r => r.test(url)) && !excluded.some(r => r.test(url));
+
+    expect(matches('https://www.nowcoder.com/practice/d899ed7b98824dc18e09bd13c2be2448?channelPut=tracker2')).toBe(
+      true,
+    );
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191/A')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/problem/209820')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/pat/1001/problem/1001')).toBe(true);
+    expect(matches('https://www.nowcoder.com/discuss/123456')).toBe(false);
+  });
+
+  test('configures cross-origin permission for practice pages', () => {
+    expect(requiredPermissions['https://www.nowcoder.com/']).toBe('https://ac.nowcoder.com/acm/problem/*');
+  });
+
+  test('parses daily practice page via window.pageInfo.problemId and requestInBackground', async () => {
+    const practiceUrl = 'https://www.nowcoder.com/practice/d899ed7b98824dc18e09bd13c2be2448?channelPut=tracker2';
+    const practiceHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.pageInfo = {
+      questionTitle: '核弹剑仙',
+      questionId: '1017415',
+      problemId: '209820',
+      uuid: 'd899ed7b98824dc18e09bd13c2be2448',
+    };
+  </script>
+</head>
+<body>
+  <div id="app">Practice SPA Shell</div>
+</body>
+</html>`;
+
+    mockedRequestInBackground.mockResolvedValueOnce(buildAcmHtml('核弹剑仙', [{ input: '3\n1 2 3\n', output: '6\n' }]));
+
+    const result = (await parser.parse(practiceUrl, practiceHtml)) as Task;
+
+    expect(mockedRequestInBackground).toHaveBeenCalledTimes(1);
+    expect(mockedRequestInBackground).toHaveBeenCalledWith('https://ac.nowcoder.com/acm/problem/209820');
+    expect(mockedRequest).not.toHaveBeenCalled();
+    expect(result.name).toBe('核弹剑仙');
+    expect(result.group).toBe('NowCoder');
+    expect(result.url).toBe(practiceUrl);
+    expect(result.timeLimit).toBe(2000);
+    expect(result.memoryLimit).toBe(512);
+    expect(result.tests).toEqual([{ input: '3\n1 2 3\n', output: '6\n' }]);
+  });
+
+  test('parses ACM contest page directly and sets group from window.gioInfo.competitionName_var', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191/A';
+    const contestHtml = buildAcmHtml(
+      '小红的签到题',
+      [{ input: '2 3\n', output: '5\n' }],
+      `<script>
+        window.pageInfo = {
+          isPdfContent: false,
+          contestId: '144191',
+          questionId: '11965869',
+          problemId: '329187',
+          uuid: '6f077cf746f145c687cc609ce4a3fbd7',
+        };
+        window.gioInfo = {
+          competitionSystem_var: "周赛赛制",
+          competitionType_var: "牛客周赛",
+          competitionName_var: "牛客周赛 Round 172",
+          sponsor_var: "牛客竞赛",
+          isOpen_var: '是',
+        };
+      </script>`,
+    );
+
+    const result: Sendable = await parser.parse(contestUrl, contestHtml);
+    const task = result as Task;
+
+    expect(mockedRequestInBackground).not.toHaveBeenCalled();
+    expect(mockedRequest).not.toHaveBeenCalled();
+    expect(task.name).toBe('小红的签到题');
+    expect(task.group).toBe('NowCoder - 牛客周赛 Round 172');
+    expect(task.url).toBe(contestUrl);
+    expect(task.timeLimit).toBe(2000);
+    expect(task.memoryLimit).toBe(512);
+    expect(task.tests).toEqual([{ input: '2 3\n', output: '5\n' }]);
+  });
+
+  test('falls back to /acm/problem/{problemId} on ACM contest page when DOM selectors are absent', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191/A';
+    const contestHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.pageInfo = {
+      isPdfContent: false,
+      contestId: '144191',
+      nested: { problemId: '999999' },
+      problemId: 329187,
+    };
+    window.gioInfo = {
+      competitionName_var: "\\u725b\\u5ba2\\u5468\\u8d5b Round 172",
+    };
+  </script>
+</head>
+<body>
+  <div class="question-describe">window.pageInfo = { problemId: '111111' };</div>
+</body>
+</html>`;
+
+    mockedRequest.mockResolvedValueOnce(buildAcmHtml('周赛题目 A', [{ input: '1\n', output: '2\n' }]));
+
+    const result = (await parser.parse(contestUrl, contestHtml)) as Task;
+
+    expect(mockedRequestInBackground).not.toHaveBeenCalled();
+    expect(mockedRequest).toHaveBeenCalledTimes(1);
+    expect(mockedRequest).toHaveBeenCalledWith('https://ac.nowcoder.com/acm/problem/329187');
+    expect(result.name).toBe('周赛题目 A');
+    expect(result.group).toBe('NowCoder - 牛客周赛 Round 172');
+    expect(result.url).toBe(contestUrl);
+    expect(result.tests).toEqual([{ input: '1\n', output: '2\n' }]);
+  });
+
+  test('handles shorthand properties before problemId in window.pageInfo', async () => {
+    const practiceUrl = 'https://www.nowcoder.com/practice/d899ed7b98824dc18e09bd13c2be2448';
+    const practiceHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.pageInfo = {
+      shorthandProp,
+      methodProp() {
+        return { problemId: '999999' };
+      },
+      problemId: '209820',
+    };
+  </script>
+</head>
+<body></body>
+</html>`;
+
+    mockedRequestInBackground.mockResolvedValueOnce(buildAcmHtml('核弹剑仙', [{ input: '1\n', output: '1\n' }]));
+
+    const result = (await parser.parse(practiceUrl, practiceHtml)) as Task;
+
+    expect(mockedRequestInBackground).toHaveBeenCalledWith('https://ac.nowcoder.com/acm/problem/209820');
+    expect(result.name).toBe('核弹剑仙');
+  });
+
+  test('throws a clear error when practice page lacks problemId', async () => {
+    const practiceUrl = 'https://www.nowcoder.com/practice/d899ed7b98824dc18e09bd13c2be2448';
+    const practiceHtml = '<!DOCTYPE html><html><head><script>window.pageInfo = {};</script></head><body></body></html>';
+
+    await expect(parser.parse(practiceUrl, practiceHtml)).rejects.toThrow(
+      'Could not find problemId on NowCoder practice page',
+    );
+  });
+
+  test('throws a clear error when ACM page lacks both DOM selectors and problemId', async () => {
+    const contestUrl = 'https://ac.nowcoder.com/acm/contest/144191/A';
+    const contestHtml = '<!DOCTYPE html><html><head><script>window.pageInfo = {};</script></head><body></body></html>';
+
+    await expect(parser.parse(contestUrl, contestHtml)).rejects.toThrow(
+      'Could not parse NowCoder ACM page and no problemId found',
+    );
+  });
+
+  test('preserves ACM standalone and PAT parsing behavior', async () => {
+    const acmUrl = 'https://ac.nowcoder.com/acm/problem/209820';
+    const acmHtml = buildAcmHtml('核弹剑仙', [{ input: '1 2\n', output: '3\n' }]);
+
+    const acmResult = (await parser.parse(acmUrl, acmHtml)) as Task;
+    expect(mockedRequestInBackground).not.toHaveBeenCalled();
+    expect(mockedRequest).not.toHaveBeenCalled();
+    expect(acmResult.name).toBe('核弹剑仙');
+    expect(acmResult.group).toBe('NowCoder');
+    expect(acmResult.url).toBe(acmUrl);
+    expect(acmResult.tests).toEqual([{ input: '1 2\n', output: '3\n' }]);
+
+    const patUrl = 'https://ac.nowcoder.com/pat/1001/problem/1001';
+    const patHtml = `<!DOCTYPE html>
+<html>
+<body>
+  <div class="pat-content">
+    <h3>A+B Format (20)</h3>
+    <div class="pat-detail-info">时间限制 400 ms 内存限制 65536 KB</div>
+  </div>
+  <div class="module-body">
+    <h3><b>输入例子:</b></h3>
+    <pre>-1000000 9</pre>
+    <h3><b>输出例子:</b></h3>
+    <pre>-999,991</pre>
+  </div>
+</body>
+</html>`;
+
+    const result = (await parser.parse(patUrl, patHtml)) as Task;
+
+    expect(result.name).toBe('A+B Format');
+    expect(result.group).toBe('NowCoder');
+    expect(result.timeLimit).toBe(400);
+    expect(result.memoryLimit).toBe(64);
+    expect(result.tests).toEqual([{ input: '-1000000 9\n', output: '-999,991\n' }]);
+  });
+});
