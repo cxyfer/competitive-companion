@@ -32,7 +32,7 @@ export class NowCoderContestParser extends ContestParser<NowCoderContestTaskInpu
   }
 
   public getRegularExpressions(): RegExp[] {
-    return [/^https:\/\/ac\.nowcoder\.com\/acm\/contest\/(\d+)([?#].*)?$/];
+    return [/^https:\/\/ac\.nowcoder\.com\/acm\/contest\/(\d+)\/?([?#].*)?$/];
   }
 
   protected async getTasksToParse(html: string, url: string): Promise<NowCoderContestTaskInput[]> {

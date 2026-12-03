@@ -602,6 +602,8 @@ describe('NowCoderContestParser', () => {
     const matches = (url: string): boolean => regexes.some(r => r.test(url)) && !excluded.some(r => r.test(url));
 
     expect(matches('https://ac.nowcoder.com/acm/contest/144191')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191/')).toBe(true);
+    expect(matches('https://ac.nowcoder.com/acm/contest/144191/#question')).toBe(true);
     expect(matches('https://ac.nowcoder.com/acm/contest/144191#question')).toBe(true);
     expect(matches('https://ac.nowcoder.com/acm/contest/144191#rank')).toBe(true);
     expect(matches('https://ac.nowcoder.com/acm/contest/144191?tab=question')).toBe(true);
