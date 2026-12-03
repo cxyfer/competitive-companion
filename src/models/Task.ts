@@ -39,6 +39,14 @@ export class Task implements Sendable {
       task.addTest(test.input, test.output, false);
     });
 
+    if (typeof obj.pid === 'string') {
+      task.setPid(obj.pid);
+    }
+
+    if (typeof obj.problemUrl === 'string') {
+      task.setProblemUrl(obj.problemUrl);
+    }
+
     return task.build();
   }
 
@@ -55,6 +63,8 @@ export class Task implements Sendable {
     public output: OutputConfiguration,
     public languages: LanguageConfiguration,
     public batch: Batch,
+    public pid?: string,
+    public problemUrl?: string,
   ) {}
 
   public async send(): Promise<void> {
