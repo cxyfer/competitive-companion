@@ -35,7 +35,10 @@ export class NowCoderProblemParser extends Parser {
       throw new Error('Could not find problemId on NowCoder practice page');
     }
 
-    const acmHtml = await requestInBackground(`https://ac.nowcoder.com/acm/problem/${problemId}`);
+    const problemUrl = `https://ac.nowcoder.com/acm/problem/${problemId}`;
+    this.setAcmProblemMetadata(task, problemId);
+
+    const acmHtml = await requestInBackground(problemUrl);
     this.parseACM(htmlToElement(acmHtml), task);
   }
 
@@ -51,12 +54,18 @@ export class NowCoderProblemParser extends Parser {
       throw new Error('NowCoder PDF problems are not supported');
     }
 
+    const problemId =
+      extractNowCoderScriptProperty(elem, 'pageInfo', 'problemId') ?? /\/acm\/problem\/(\d+)/.exec(url)?.[1] ?? null;
+
+    if (problemId !== null) {
+      this.setAcmProblemMetadata(task, problemId);
+    }
+
     if (this.hasAcmProblemDom(elem)) {
       this.parseACM(elem, task);
       return;
     }
 
-    const problemId = extractNowCoderScriptProperty(elem, 'pageInfo', 'problemId');
     if (problemId === null) {
       throw new Error('Could not parse NowCoder ACM page and no problemId found');
     }
@@ -78,6 +87,11 @@ export class NowCoderProblemParser extends Parser {
       elem.querySelector('.terminal-topic-title') !== null &&
       elem.querySelector('.question-intr > .subject-item-wrap > span:nth-of-type(2)') !== null
     );
+  }
+
+  private setAcmProblemMetadata(task: TaskBuilder, problemId: string): void {
+    task.setPid(problemId);
+    task.setProblemUrl(`https://ac.nowcoder.com/acm/problem/${problemId}`);
   }
 
   private parseACM(elem: Element, task: TaskBuilder): void {

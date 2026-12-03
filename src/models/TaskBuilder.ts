@@ -17,6 +17,8 @@ export class TaskBuilder {
   public group: string = '';
 
   public url: string = '';
+  public pid?: string;
+  public problemUrl?: string;
   public interactive: boolean = false;
 
   public memoryLimit: number = 1024;
@@ -62,6 +64,16 @@ export class TaskBuilder {
 
   public setUrl(url: string): TaskBuilder {
     this.url = url;
+    return this;
+  }
+
+  public setPid(pid: string): TaskBuilder {
+    this.pid = pid;
+    return this;
+  }
+
+  public setProblemUrl(problemUrl: string): TaskBuilder {
+    this.problemUrl = problemUrl;
     return this;
   }
 
@@ -166,6 +178,8 @@ export class TaskBuilder {
       this.output,
       this.languages,
       this.batch,
+      this.pid,
+      this.problemUrl,
     );
   }
 }

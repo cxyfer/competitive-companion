@@ -2,6 +2,7 @@
 import { Contest } from '../src/models/Contest';
 import { Sendable } from '../src/models/Sendable';
 import { Task } from '../src/models/Task';
+import { TaskBuilder } from '../src/models/TaskBuilder';
 import { NowCoderContestParser } from '../src/parsers/contest/NowCoderContestParser';
 import { NowCoderProblemParser } from '../src/parsers/problem/NowCoderProblemParser';
 import { request, requestInBackground, requiredPermissions } from '../src/utils/request';
@@ -410,6 +411,8 @@ describe('NowCoderProblemParser', () => {
     expect(result.name).toBe('核弹剑仙');
     expect(result.group).toBe('NowCoder');
     expect(result.url).toBe(practiceUrl);
+    expect(result.pid).toBe('209820');
+    expect(result.problemUrl).toBe('https://ac.nowcoder.com/acm/problem/209820');
     expect(result.timeLimit).toBe(2000);
     expect(result.memoryLimit).toBe(512);
     expect(result.tests).toEqual([{ input: '3\n1 2 3\n', output: '6\n' }]);
@@ -446,6 +449,8 @@ describe('NowCoderProblemParser', () => {
     expect(task.name).toBe('小红的签到题');
     expect(task.group).toBe('NowCoder - 牛客周赛 Round 172');
     expect(task.url).toBe(contestUrl);
+    expect(task.pid).toBe('329187');
+    expect(task.problemUrl).toBe('https://ac.nowcoder.com/acm/problem/329187');
     expect(task.timeLimit).toBe(2000);
     expect(task.memoryLimit).toBe(512);
     expect(task.tests).toEqual([{ input: '2 3\n', output: '5\n' }]);
@@ -483,6 +488,8 @@ describe('NowCoderProblemParser', () => {
     expect(result.name).toBe('周赛题目 A');
     expect(result.group).toBe('NowCoder - 牛客周赛 Round 172');
     expect(result.url).toBe(contestUrl);
+    expect(result.pid).toBe('329187');
+    expect(result.problemUrl).toBe('https://ac.nowcoder.com/acm/problem/329187');
     expect(result.tests).toEqual([{ input: '1\n', output: '2\n' }]);
   });
 
@@ -540,6 +547,8 @@ describe('NowCoderProblemParser', () => {
     expect(acmResult.name).toBe('核弹剑仙');
     expect(acmResult.group).toBe('NowCoder');
     expect(acmResult.url).toBe(acmUrl);
+    expect(acmResult.pid).toBe('209820');
+    expect(acmResult.problemUrl).toBe('https://ac.nowcoder.com/acm/problem/209820');
     expect(acmResult.tests).toEqual([{ input: '1 2\n', output: '3\n' }]);
 
     const patUrl = 'https://ac.nowcoder.com/pat/1001/problem/1001';
@@ -563,6 +572,8 @@ describe('NowCoderProblemParser', () => {
 
     expect(result.name).toBe('A+B Format');
     expect(result.group).toBe('NowCoder');
+    expect(result.pid).toBeUndefined();
+    expect(result.problemUrl).toBeUndefined();
     expect(result.timeLimit).toBe(400);
     expect(result.memoryLimit).toBe(64);
     expect(result.tests).toEqual([{ input: '-1000000 9\n', output: '-999,991\n' }]);
@@ -574,6 +585,36 @@ describe('NowCoderProblemParser', () => {
       '<!DOCTYPE html><html><head><script>window.pageInfo = { isPdfContent: true, problemId: 329187 };</script></head><body></body></html>';
 
     await expect(parser.parse(contestUrl, pdfHtml)).rejects.toThrow('NowCoder PDF problems are not supported');
+  });
+
+  test('serializes and deserializes optional pid and problemUrl without affecting other judges', () => {
+    const withCustom = new TaskBuilder('NowCoder')
+      .setName('核弹剑仙')
+      .setUrl('https://www.nowcoder.com/practice/d899ed7b98824dc18e09bd13c2be2448')
+      .setPid('209820')
+      .setProblemUrl('https://ac.nowcoder.com/acm/problem/209820')
+      .addTest('1\n', '1\n')
+      .build();
+
+    const serializedWithCustom = JSON.stringify(withCustom);
+    const parsedWithCustom = Task.fromJSON(serializedWithCustom);
+    expect(parsedWithCustom.pid).toBe('209820');
+    expect(parsedWithCustom.problemUrl).toBe('https://ac.nowcoder.com/acm/problem/209820');
+
+    const withoutCustom = new TaskBuilder('Codeforces')
+      .setName('A. Theatre Square')
+      .setUrl('https://codeforces.com/problemset/problem/1/A')
+      .addTest('6 6 4\n', '4\n')
+      .build();
+
+    const serializedWithoutCustom = JSON.stringify(withoutCustom);
+    const rawWithoutCustom = JSON.parse(serializedWithoutCustom);
+    expect('pid' in rawWithoutCustom).toBe(false);
+    expect('problemUrl' in rawWithoutCustom).toBe(false);
+
+    const parsedWithoutCustom = Task.fromJSON(serializedWithoutCustom);
+    expect(parsedWithoutCustom.pid).toBeUndefined();
+    expect(parsedWithoutCustom.problemUrl).toBeUndefined();
   });
 });
 
