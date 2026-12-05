@@ -82,6 +82,7 @@ A browser extension which parses competitive programming problems from various o
 | DotOJ                      | ✔              | ✔              |
 | Eolymp                     | ✔              | ✔              |
 | ECNU Online Judge          | ✔              | ✔              |
+| FastPrep                   | ✔              |                |
 | FZU Online Judge           | ✔              | ✔              |
 | Google Coding Competitions | ✔              |                |
 | HackerEarth                | ✔              | ✔              |

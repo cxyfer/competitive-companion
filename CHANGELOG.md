@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add support for FastPrep
 - Add support for Repovive
 
 ## [2.65.0](https://github.com/jmerle/competitive-companion/releases/tag/2.65.0) (2026-06-29)

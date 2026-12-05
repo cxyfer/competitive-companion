@@ -1,0 +1,39 @@
+{
+  "url": "https://www.fastprep.io/problems/stripe-maximum-game-score-fixed-jumps",
+  "parser": "FastPrepProblemParser",
+  "result": {
+    "name": "Maximum Game Score with Fixed Forward Jumps",
+    "group": "FastPrep - Stripe",
+    "url": "https://www.fastprep.io/problems/stripe-maximum-game-score-fixed-jumps",
+    "interactive": false,
+    "memoryLimit": 1024,
+    "timeLimit": 1000,
+    "tests": [
+      {
+        "input": "[2,-3,4,6,1]\n2\n",
+        "output": "7\n"
+      },
+      {
+        "input": "[-2,5,-6,3,-1]\n1\n",
+        "output": "2\n"
+      },
+      {
+        "input": "[-5,-1,-3,-2]\n2\n",
+        "output": "-2\n"
+      }
+    ],
+    "testType": "single",
+    "input": {
+      "type": "stdin"
+    },
+    "output": {
+      "type": "stdout"
+    },
+    "languages": {
+      "java": {
+        "mainClass": "Main",
+        "taskClass": "MaximumGameScoreWithFixedForwardJumps"
+      }
+    }
+  }
+}
