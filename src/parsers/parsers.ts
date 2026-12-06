@@ -89,6 +89,7 @@ import { DMOJProblemParser } from './problem/DMOJProblemParser';
 import { DotOJProblemParser } from './problem/DotOJProblemParser';
 import { ECNUOnlineJudgeProblemParser } from './problem/ECNUOnlineJudgeProblemParser';
 import { EolympBasecampProblemParser } from './problem/EolympBasecampProblemParser';
+import { FastPrepProblemParser } from './problem/FastPrepProblemParser';
 import { FZUOnlineJudgeProblemParser } from './problem/FZUOnlineJudgeProblemParser';
 import { GoogleCodingCompetitionsProblemParser } from './problem/GoogleCodingCompetitionsProblemParser';
 import { HackerEarthCodeArenaParser } from './problem/HackerEarthCodeArenaParser';
@@ -254,6 +255,8 @@ export const parsers: Parser[] = [
 
   new EolympBasecampProblemParser(),
   new EolympBasecampContestParser(),
+
+  new FastPrepProblemParser(),
 
   new FZUOnlineJudgeProblemParser(),
   new FZUOnlineJudgeContestParser(),

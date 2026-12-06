@@ -1,0 +1,47 @@
+{
+  "url": "https://www.fastprep.io/problems/stripe-request-routing-system",
+  "parser": "FastPrepProblemParser",
+  "result": {
+    "name": "Request Routing System",
+    "group": "FastPrep - Stripe",
+    "url": "https://www.fastprep.io/problems/stripe-request-routing-system",
+    "interactive": false,
+    "memoryLimit": 1024,
+    "timeLimit": 1000,
+    "tests": [
+      {
+        "input": "[\"REGISTER us-west 38 -122 100\", \"REGISTER us-east 41 -74 150\", \"REGISTER us-west 50 -100 50\", \"REGISTER invalid-node 91 0 100\", \"REGISTER invalid-cap 0 0 0\", \"SET_HEALTHY us-east false\", \"SET_HEALTHY fake-node true\"]\n",
+        "output": "[\"OK\", \"OK\", \"ERROR\", \"ERROR\", \"ERROR\", \"OK\", \"ERROR\"]\n"
+      },
+      {
+        "input": "[\"DISTANCE 38 -122 41 -74\", \"DISTANCE 0 0 0 0\", \"DISTANCE 91 0 0 0\"]\n",
+        "output": "[\"4080\", \"0\", \"ERROR\"]\n"
+      },
+      {
+        "input": "[\"REGISTER node-A 0 0 1\", \"REGISTER node-B 0 0 1\", \"REGISTER node-C 10 10 100\", \"SET_HEALTHY node-C false\", \"ROUTE 0 0\", \"ROUTE 0 0\", \"ROUTE 0 0\"]\n",
+        "output": "[\"OK\", \"OK\", \"OK\", \"OK\", \"node-A 0 node-A,node-B\", \"node-B 0 node-A,node-B\", \"None node-A,node-B\"]\n"
+      },
+      {
+        "input": "[\"register a 0 0 1\", \"REGISTER a abc 0 1\", \"REGISTER a 0 0 1.5\", \"REGISTER a 0 0\", \"\", \"REGISTER a 1.5 -2 1\", \"ROUTE 91 0\", \"DISTANCE 0 0 0\", \"PING\", \"ROUTE 1.5 -2\"]\n",
+        "output": "[\"ERROR\", \"ERROR\", \"ERROR\", \"ERROR\", \"OK\", \"ERROR\", \"ERROR\", \"ERROR\", \"a 0 a\"]\n"
+      },
+      {
+        "input": "[\"REGISTER us-west 38 -122 100\", \"REGISTER us-east 41 -74 150\", \"REGISTER eu-west 52 0 200\", \"SET_HEALTHY us-east false\", \"REGISTER us-west 50 -100 50\", \"REGISTER invalid 91 0 100\", \"REGISTER invalid2 0 0 0\"]\n",
+        "output": "[\"OK\", \"OK\", \"OK\", \"OK\", \"ERROR\", \"ERROR\", \"ERROR\"]\n"
+      }
+    ],
+    "testType": "single",
+    "input": {
+      "type": "stdin"
+    },
+    "output": {
+      "type": "stdout"
+    },
+    "languages": {
+      "java": {
+        "mainClass": "Main",
+        "taskClass": "RequestRoutingSystem"
+      }
+    }
+  }
+}
